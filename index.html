@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>組織図 テンプレートビルダー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Segoe UI', sans-serif; }
+  canvas { cursor: default; }
+  .node-selected { outline: 3px solid #6366f1; }
+  #canvas-container { overflow: auto; background: #f8fafc; }
+  .modal-backdrop { background: rgba(0,0,0,0.5); }
+</style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+<!-- Header -->
+<header class="bg-white shadow-sm px-4 py-3 flex items-center gap-3 flex-wrap">
+  <h1 class="text-xl font-bold text-gray-800">🏢 組織図ビルダー</h1>
+  <div class="flex gap-2 ml-auto flex-wrap">
+    <button onclick="openAddNode()" class="bg-indigo-600 text-white px-3 py-1.5 rounded text-sm hover:bg-indigo-700">+ ノード追加</button>
+    <button onclick="autoLayout()" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-sm hover:bg-emerald-700">自動整列</button>
+    <select onchange="loadPreset(this.value)" class="border rounded px-2 py-1.5 text-sm text-gray-700">
+      <option value="">プリセット選択</option>
+      <option value="company">3階層企業</option>
+      <option value="startup">スタートアップ</option>
+      <option value="project">プロジェクトチーム</option>
+    </select>
+    <button onclick="saveToLocal()" class="bg-gray-600 text-white px-3 py-1.5 rounded text-sm hover:bg-gray-700">保存</button>
+    <button onclick="exportPNG()" class="bg-orange-500 text-white px-3 py-1.5 rounded text-sm hover:bg-orange-600">PNG出力</button>
+    <button onclick="clearAll()" class="bg-red-500 text-white px-3 py-1.5 rounded text-sm hover:bg-red-600">クリア</button>
+  </div>
+</header>
+
+<!-- Instructions -->
+<div class="bg-indigo-50 border-b border-indigo-100 px-4 py-2 text-xs text-indigo-700">
+  ノードをクリックで選択 → 右クリックで編集/削除 | 選択後「接続」ボタンで親子関係を作成 | ドラッグで移動
+</div>
+
+<!-- Main canvas -->
+<div id="canvas-container" class="w-full" style="height: calc(100vh - 110px);">
+  <canvas id="orgCanvas" width="1600" height="900"></canvas>
+</div>
+
+<!-- Connection mode bar -->
+<div id="connectBar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 bg-indigo-700 text-white px-6 py-3 rounded-full shadow-lg text-sm flex items-center gap-4">
+  <span>接続モード: 親ノードを選択してください</span>
+  <button onclick="cancelConnect()" class="bg-white text-indigo-700 px-3 py-1 rounded-full text-xs font-bold">キャンセル</button>
+</div>
+
+<!-- Context Menu -->
+<div id="contextMenu" class="hidden fixed bg-white border rounded shadow-lg py-1 z-50 text-sm min-w-32">
+  <button onclick="startEdit()" class="w-full text-left px-4 py-2 hover:bg-gray-100">✏️ 編集</button>
+  <button onclick="startConnect()" class="w-full text-left px-4 py-2 hover:bg-gray-100">🔗 子ノードへ接続</button>
+  <button onclick="deleteNode()" class="w-full text-left px-4 py-2 hover:bg-gray-100 text-red-600">🗑 削除</button>
+</div>
+
+<!-- Add/Edit Modal -->
+<div id="nodeModal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center z-50">
+  <div class="bg-white rounded-xl shadow-2xl p-6 w-96 max-w-full mx-4">
+    <h2 id="modalTitle" class="text-lg font-bold text-gray-800 mb-4">ノード追加</h2>
+    <div class="space-y-3">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">名前 *</label>
+        <input id="nodeName" type="text" class="w-full border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" placeholder="山田 太郎">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">役職</label>
+        <input id="nodeRole" type="text" class="w-full border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" placeholder="部長">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">部署</label>
+        <input id="nodeDept" type="text" class="w-full border rounded px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" placeholder="営業部">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">部署カラー</label>
+        <div class="flex gap-2 flex-wrap">
+          <button onclick="selectColor('#6366f1')" class="w-8 h-8 rounded-full bg-indigo-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#10b981')" class="w-8 h-8 rounded-full bg-emerald-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#f59e0b')" class="w-8 h-8 rounded-full bg-amber-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#ef4444')" class="w-8 h-8 rounded-full bg-red-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#3b82f6')" class="w-8 h-8 rounded-full bg-blue-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#8b5cf6')" class="w-8 h-8 rounded-full bg-violet-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#ec4899')" class="w-8 h-8 rounded-full bg-pink-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+          <button onclick="selectColor('#14b8a6')" class="w-8 h-8 rounded-full bg-teal-500 border-2 border-transparent hover:border-gray-400 color-btn"></button>
+        </div>
+      </div>
+    </div>
+    <div class="flex gap-2 mt-5">
+      <button onclick="saveNode()" class="flex-1 bg-indigo-600 text-white py-2 rounded hover:bg-indigo-700 font-medium">保存</button>
+      <button onclick="closeModal()" class="flex-1 bg-gray-200 text-gray-700 py-2 rounded hover:bg-gray-300">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('orgCanvas');
+const ctx = canvas.getContext('2d');
+
+let nodes = [];
+let edges = [];
+let selectedNode = null;
+let dragNode = null;
+let dragOffX = 0, dragOffY = 0;
+let editingNodeId = null;
+let selectedColor = '#6366f1';
+let connectFromId = null;
+let connectMode = false;
+let contextNodeId = null;
+let nextId = 1;
+
+const NODE_W = 160, NODE_H = 70;
+
+function genId() { return 'n' + (nextId++); }
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Grid
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
+  for (let y = 0; y < canvas.height; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
+
+  // Edges
+  edges.forEach(e => {
+    const from = nodes.find(n => n.id === e.from);
+    const to = nodes.find(n => n.id === e.to);
+    if (!from || !to) return;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    const fx = from.x + NODE_W/2, fy = from.y + NODE_H;
+    const tx = to.x + NODE_W/2, ty = to.y;
+    ctx.moveTo(fx, fy);
+    ctx.bezierCurveTo(fx, fy + 30, tx, ty - 30, tx, ty);
+    ctx.stroke();
+    // Arrow
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - 5, ty - 10);
+    ctx.lineTo(tx + 5, ty - 10);
+    ctx.fill();
+  });
+
+  // Nodes
+  nodes.forEach(n => {
+    const isSelected = selectedNode === n.id;
+    const radius = 8;
+    // Shadow
+    ctx.shadowColor = isSelected ? '#6366f180' : '#00000020';
+    ctx.shadowBlur = isSelected ? 12 : 6;
+    // Background
+    ctx.fillStyle = n.color || '#6366f1';
+    roundRect(ctx, n.x, n.y, NODE_W, NODE_H, radius);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    // Selection border
+    if (isSelected) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      roundRect(ctx, n.x, n.y, NODE_W, NODE_H, radius);
+      ctx.stroke();
+    }
+    // Text
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncate(n.name, 15), n.x + NODE_W/2, n.y + (n.role ? 22 : 35));
+    if (n.role) {
+      ctx.font = '11px Segoe UI, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText(truncate(n.role, 18), n.x + NODE_W/2, n.y + 38);
+    }
+    if (n.dept) {
+      ctx.font = '10px Segoe UI, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(truncate(n.dept, 20), n.x + NODE_W/2, n.y + 55);
+    }
+  });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function truncate(s, n) { return s && s.length > n ? s.slice(0, n) + '…' : (s || ''); }
+
+function hitTest(x, y) {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if (x >= n.x && x <= n.x + NODE_W && y >= n.y && y <= n.y + NODE_H) return n;
+  }
+  return null;
+}
+
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const touch = e.touches ? e.touches[0] : e;
+  return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+}
+
+canvas.addEventListener('mousedown', e => {
+  const pos = getCanvasPos(e);
+  const node = hitTest(pos.x, pos.y);
+  hideContext();
+  if (node) {
+    if (connectMode) {
+      if (node.id !== connectFromId) {
+        edges.push({ from: connectFromId, to: node.id });
+        cancelConnect();
+      }
+      return;
+    }
+    selectedNode = node.id;
+    dragNode = node;
+    dragOffX = pos.x - node.x;
+    dragOffY = pos.y - node.y;
+  } else {
+    selectedNode = null;
+  }
+  draw();
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!dragNode) return;
+  const pos = getCanvasPos(e);
+  dragNode.x = Math.max(0, Math.min(canvas.width - NODE_W, pos.x - dragOffX));
+  dragNode.y = Math.max(0, Math.min(canvas.height - NODE_H, pos.y - dragOffY));
+  draw();
+});
+
+canvas.addEventListener('mouseup', () => { dragNode = null; });
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const pos = getCanvasPos(e);
+  const node = hitTest(pos.x, pos.y);
+  if (node) {
+    selectedNode = node.id;
+    contextNodeId = node.id;
+    const menu = document.getElementById('contextMenu');
+    menu.style.left = e.clientX + 'px';
+    menu.style.top = e.clientY + 'px';
+    menu.classList.remove('hidden');
+    draw();
+  }
+});
+
+document.addEventListener('click', () => hideContext());
+function hideContext() { document.getElementById('contextMenu').classList.add('hidden'); }
+
+function openAddNode() {
+  editingNodeId = null;
+  document.getElementById('modalTitle').textContent = 'ノード追加';
+  document.getElementById('nodeName').value = '';
+  document.getElementById('nodeRole').value = '';
+  document.getElementById('nodeDept').value = '';
+  selectedColor = '#6366f1';
+  updateColorButtons();
+  document.getElementById('nodeModal').classList.remove('hidden');
+  document.getElementById('nodeName').focus();
+}
+
+function startEdit() {
+  const node = nodes.find(n => n.id === contextNodeId);
+  if (!node) return;
+  editingNodeId = node.id;
+  document.getElementById('modalTitle').textContent = 'ノード編集';
+  document.getElementById('nodeName').value = node.name;
+  document.getElementById('nodeRole').value = node.role || '';
+  document.getElementById('nodeDept').value = node.dept || '';
+  selectedColor = node.color || '#6366f1';
+  updateColorButtons();
+  document.getElementById('nodeModal').classList.remove('hidden');
+}
+
+function startConnect() {
+  connectFromId = contextNodeId;
+  connectMode = true;
+  document.getElementById('connectBar').classList.remove('hidden');
+}
+
+function cancelConnect() {
+  connectMode = false;
+  connectFromId = null;
+  document.getElementById('connectBar').classList.add('hidden');
+}
+
+function deleteNode() {
+  nodes = nodes.filter(n => n.id !== contextNodeId);
+  edges = edges.filter(e => e.from !== contextNodeId && e.to !== contextNodeId);
+  selectedNode = null;
+  draw();
+}
+
+function closeModal() { document.getElementById('nodeModal').classList.add('hidden'); }
+
+function saveNode() {
+  const name = document.getElementById('nodeName').value.trim();
+  if (!name) { alert('名前を入力してください'); return; }
+  if (editingNodeId) {
+    const node = nodes.find(n => n.id === editingNodeId);
+    if (node) {
+      node.name = name;
+      node.role = document.getElementById('nodeRole').value.trim();
+      node.dept = document.getElementById('nodeDept').value.trim();
+      node.color = selectedColor;
+    }
+  } else {
+    nodes.push({
+      id: genId(),
+      name,
+      role: document.getElementById('nodeRole').value.trim(),
+      dept: document.getElementById('nodeDept').value.trim(),
+      color: selectedColor,
+      x: 100 + Math.random() * 400,
+      y: 100 + Math.random() * 300
+    });
+  }
+  closeModal();
+  draw();
+}
+
+function selectColor(c) {
+  selectedColor = c;
+  updateColorButtons();
+}
+
+function updateColorButtons() {
+  document.querySelectorAll('.color-btn').forEach(btn => {
+    btn.style.borderColor = 'transparent';
+  });
+  document.querySelectorAll('.color-btn').forEach(btn => {
+    if (btn.getAttribute('onclick').includes(selectedColor)) {
+      btn.style.borderColor = '#1e293b';
+    }
+  });
+}
+
+function autoLayout() {
+  if (nodes.length === 0) return;
+  // Find roots (no incoming edges)
+  const childIds = new Set(edges.map(e => e.to));
+  let roots = nodes.filter(n => !childIds.has(n.id));
+  if (roots.length === 0) roots = [nodes[0]];
+
+  const levels = {};
+  const visited = new Set();
+
+  function assignLevel(id, level) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    if (levels[id] === undefined || levels[id] < level) levels[id] = level;
+    edges.filter(e => e.from === id).forEach(e => assignLevel(e.to, level + 1));
+  }
+  roots.forEach(r => assignLevel(r.id, 0));
+  nodes.forEach(n => { if (levels[n.id] === undefined) levels[n.id] = 0; });
+
+  const maxLevel = Math.max(...Object.values(levels));
+  const byLevel = {};
+  for (let i = 0; i <= maxLevel; i++) byLevel[i] = [];
+  nodes.forEach(n => byLevel[levels[n.id]].push(n));
+
+  const vGap = 120, hGap = 190;
+  for (let l = 0; l <= maxLevel; l++) {
+    const row = byLevel[l];
+    const totalW = row.length * NODE_W + (row.length - 1) * (hGap - NODE_W);
+    let startX = (canvas.width - totalW) / 2;
+    row.forEach((n, i) => {
+      n.x = startX + i * hGap;
+      n.y = 60 + l * vGap;
+    });
+  }
+  draw();
+}
+
+function loadPreset(name) {
+  if (!name) return;
+  nodes = []; edges = []; nextId = 1;
+  const presets = {
+    company: {
+      nodes: [
+        { name: '代表取締役', role: 'CEO', dept: '経営陣', color: '#6366f1' },
+        { name: '営業部長', role: '部長', dept: '営業部', color: '#10b981' },
+        { name: '開発部長', role: '部長', dept: '開発部', color: '#3b82f6' },
+        { name: '管理部長', role: '部長', dept: '管理部', color: '#f59e0b' },
+        { name: '営業 山田', role: '担当', dept: '営業部', color: '#10b981' },
+        { name: '営業 佐藤', role: '担当', dept: '営業部', color: '#10b981' },
+        { name: '開発 田中', role: 'エンジニア', dept: '開発部', color: '#3b82f6' },
+        { name: '開発 鈴木', role: 'エンジニア', dept: '開発部', color: '#3b82f6' },
+        { name: '総務 伊藤', role: '担当', dept: '管理部', color: '#f59e0b' },
+      ],
+      edges: [[0,1],[0,2],[0,3],[1,4],[1,5],[2,6],[2,7],[3,8]]
+    },
+    startup: {
+      nodes: [
+        { name: '創業者', role: 'CEO/CTO', dept: '経営', color: '#6366f1' },
+        { name: '共同創業者', role: 'COO', dept: '経営', color: '#8b5cf6' },
+        { name: 'デザイナー', role: 'UI/UX', dept: 'プロダクト', color: '#ec4899' },
+        { name: 'エンジニア', role: 'フルスタック', dept: 'プロダクト', color: '#3b82f6' },
+        { name: 'マーケター', role: 'グロース', dept: '事業', color: '#10b981' },
+      ],
+      edges: [[0,1],[0,2],[0,3],[1,4]]
+    },
+    project: {
+      nodes: [
+        { name: 'プロジェクトマネージャー', role: 'PM', dept: '統括', color: '#ef4444' },
+        { name: 'テックリード', role: 'TL', dept: '開発', color: '#3b82f6' },
+        { name: 'デザインリード', role: 'DL', dept: 'デザイン', color: '#ec4899' },
+        { name: 'QAリード', role: 'QA', dept: 'テスト', color: '#f59e0b' },
+        { name: 'フロントエンド', role: 'Dev', dept: '開発', color: '#3b82f6' },
+        { name: 'バックエンド', role: 'Dev', dept: '開発', color: '#3b82f6' },
+        { name: 'UIデザイナー', role: 'Design', dept: 'デザイン', color: '#ec4899' },
+      ],
+      edges: [[0,1],[0,2],[0,3],[1,4],[1,5],[2,6]]
+    }
+  };
+
+  const p = presets[name];
+  if (!p) return;
+  p.nodes.forEach(n => nodes.push({ id: genId(), x: 0, y: 0, ...n }));
+  p.edges.forEach(([fi, ti]) => edges.push({ from: nodes[fi].id, to: nodes[ti].id }));
+  autoLayout();
+}
+
+function saveToLocal() {
+  localStorage.setItem('orgchart', JSON.stringify({ nodes, edges, nextId }));
+  alert('保存しました');
+}
+
+function exportPNG() {
+  const link = document.createElement('a');
+  link.download = 'org-chart.png';
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+function clearAll() {
+  if (confirm('全て削除しますか？')) { nodes = []; edges = []; selectedNode = null; draw(); }
+}
+
+// Load saved
+const saved = localStorage.getItem('orgchart');
+if (saved) { try { const d = JSON.parse(saved); nodes = d.nodes; edges = d.edges; nextId = d.nextId; draw(); } catch(e) {} }
+
+// Modal keyboard
+document.getElementById('nodeName').addEventListener('keydown', e => { if (e.key === 'Enter') saveNode(); });
+document.getElementById('nodeRole').addEventListener('keydown', e => { if (e.key === 'Enter') saveNode(); });
+
+draw();
+</script>
+</body>
+</html>
